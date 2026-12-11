@@ -1,17 +1,16 @@
-# ShortsCraft AI PWA — Fixed Build
+# ShortsCraft AI PWA — API Fix v2
 
-## Changes made
-- Repaired JavaScript source lines where newline escapes had been split and caused syntax errors.
-- Replaced the Markdown renderer with a syntax-checked implementation.
-- Added safe localStorage parsing and saving so malformed or unavailable storage does not crash startup.
-- Deferred JSZip, PDF.js, and MP4 muxer downloads to reduce parser-blocking work during initial page load.
-- Configured the PDF.js worker at the point PDF processing is requested.
-- Bumped the service-worker cache version so the repaired app shell is fetched instead of the previous cached build.
+## Fixes
+- Changed Gemini default model to `gemini-3.5-flash-lite`.
+- Added `gemini-3.8-flash` as a fallback.
+- Migrates previously saved `gemini-2.5-flash*` model settings to the current default.
+- Removed the retired `gemini-2.5-flash-preview-09-2025` fallback.
+- Added readable Gemini API error details instead of only showing the HTTP status.
+- Saves the model that successfully answered, avoiding repeated failed model lookups.
+- Updated service-worker cache version to v3.
 
-## Quality checks
-- Main inline JavaScript passed `node --check`.
-- ZIP archive structure and required PWA files verified.
-- Static source checks completed. A real-device/browser performance test and live API-provider tests still require deployment in a browser with network access and valid provider credentials.
-
-## Important
-The app calls external AI APIs. Keep API keys private and do not publish a build containing a personal key.
+## Checks
+- Main inline JavaScript: `node --check` PASS.
+- ZIP integrity: PASS.
+- Static assertions for new default, migration, fallback, and removed legacy preview: PASS.
+- Live API/device testing still requires a valid private API key and browser/network execution.

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'shortscraft-ai-pwa-v2';
+const CACHE_NAME = 'shortscraft-ai-pwa-v3';
 const APP_SHELL = [
   './',
   './index.html',

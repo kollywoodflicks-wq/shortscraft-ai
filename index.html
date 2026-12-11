@@ -319,7 +319,7 @@
 
         <div>
           <label class="block text-claude-muted font-medium mb-1.5">Model Name</label>
-          <input id="modelInput" type="text" value="gemini-2.5-flash" class="w-full bg-claude-bg border border-claude-border rounded-xl px-3 py-2.5 text-claude-text font-mono focus:outline-none focus:border-claude-accent" />
+          <input id="modelInput" type="text" value="gemini-3.5-flash-lite" class="w-full bg-claude-bg border border-claude-border rounded-xl px-3 py-2.5 text-claude-text font-mono focus:outline-none focus:border-claude-accent" />
         </div>
 
         <div class="bg-claude-elevated/70 border border-claude-border rounded-xl p-3 text-[11px] text-claude-muted leading-relaxed">
@@ -371,6 +371,7 @@
   </div>
 
   <script>
+    // ShortsCraft patched build v2 — current Gemini model defaults
     // Runtime-injected API key placeholder (empty string for environment injection)
     const apiKey = "";
 
@@ -462,7 +463,7 @@ instructions: |
       settings: readStoredJSON('sc_settings_v3', {
         provider: 'gemini',
         apiKey: '',
-        model: 'gemini-2.5-flash'
+        model: 'gemini-3.5-flash-lite'
       }),
       isGenerating: false,
       abortController: null,
@@ -473,7 +474,12 @@ instructions: |
     if (!Array.isArray(state.chats)) state.chats = [];
     if (!Array.isArray(state.skills)) state.skills = [];
     if (!state.settings || typeof state.settings !== 'object' || Array.isArray(state.settings)) {
-      state.settings = { provider: 'gemini', apiKey: '', model: 'gemini-2.5-flash' };
+      state.settings = { provider: 'gemini', apiKey: '', model: 'gemini-3.5-flash-lite' };
+    }
+    // Migrate legacy Gemini model IDs saved by earlier builds.
+    if (state.settings.provider === 'gemini' &&
+        (!state.settings.model || state.settings.model.startsWith('gemini-2.5-flash'))) {
+      state.settings.model = 'gemini-3.5-flash-lite';
     }
 
     function saveState() {
@@ -543,7 +549,7 @@ instructions: |
     function openSettingsModal() {
       document.getElementById('providerSelect').value = state.settings.provider || 'gemini';
       document.getElementById('apiKeyInput').value = state.settings.apiKey || '';
-      document.getElementById('modelInput').value = state.settings.model || 'gemini-2.5-flash';
+      document.getElementById('modelInput').value = state.settings.model || 'gemini-3.5-flash-lite';
       onProviderChange();
       const m = document.getElementById('settingsModal');
       m.classList.remove('hidden');
@@ -565,7 +571,7 @@ instructions: |
         if (!modelInput.value || modelInput.value.startsWith('gemini')) modelInput.value = 'qwen2.5-coder:7b';
       } else {
         keyGroup.classList.remove('hidden');
-        if (p === 'gemini' && (!modelInput.value || modelInput.value.includes('claude'))) modelInput.value = 'gemini-2.5-flash';
+        if (p === 'gemini' && (!modelInput.value || modelInput.value.includes('claude'))) modelInput.value = 'gemini-3.5-flash-lite';
         if (p === 'anthropic' && modelInput.value.startsWith('gemini')) modelInput.value = 'claude-3-7-sonnet-20250219';
         if (p === 'openrouter' && modelInput.value.startsWith('gemini')) modelInput.value = 'anthropic/claude-3.7-sonnet';
       }
@@ -574,7 +580,7 @@ instructions: |
     function saveSettings() {
       state.settings.provider = document.getElementById('providerSelect').value;
       state.settings.apiKey = document.getElementById('apiKeyInput').value.trim();
-      state.settings.model = document.getElementById('modelInput').value.trim() || 'gemini-2.5-flash';
+      state.settings.model = document.getElementById('modelInput').value.trim() || 'gemini-3.5-flash-lite';
       saveState();
       updateProviderBadge();
       closeSettingsModal();
@@ -1344,7 +1350,7 @@ ${activeSkill.instructions}`;
       const provider = state.settings.provider || 'gemini';
       const userKey = (state.settings.apiKey || '').trim();
       const effectiveKey = userKey || apiKey;
-      const model = state.settings.model || 'gemini-2.5-flash';
+      const model = state.settings.model || 'gemini-3.5-flash-lite';
       const systemInstruction = buildSystemPrompt(activeSkill);
 
       if (provider === 'gemini') {
@@ -1375,34 +1381,46 @@ ${att.extractedText}` });
           contents,
           generationConfig: {
             maxOutputTokens: 8192,
-            temperature: 0.75,
-            thinkingConfig: { thinkingBudget: state.effortMode === 'max' ? 8192 : 0 }
+            temperature: 0.75
           }
         };
 
-        const modelsToTry = [model, 'gemini-2.5-flash-preview-09-2025'];
+        // Prefer the saved model, then current supported fallbacks. Never retry retired 2.5 preview IDs.
+        const modelsToTry = [...new Set([model, 'gemini-3.5-flash-lite', 'gemini-3.8-flash'])]
+          .filter(name => !name.startsWith('gemini-2.5-'));
         let lastErr = null;
-        for (const mName of [...new Set(modelsToTry)]) {
-          for (let attempt = 0; attempt < 2; attempt++) {
-            const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(mName)}:generateContent?key=${encodeURIComponent(effectiveKey)}`;
-            const res = await fetch(url, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(payload),
-              signal
-            });
-            if (res.ok) {
-              const data = await res.json();
-              const text = data.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '';
-              if (text) return text;
-            } else {
-              lastErr = new Error(`HTTP ${res.status}`);
-              if (res.status === 401 || res.status === 403) throw lastErr;
-              await new Promise(r => setTimeout(r, 1000 * (attempt + 1)));
+        for (const mName of modelsToTry) {
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(mName)}:generateContent?key=${encodeURIComponent(effectiveKey)}`;
+          const res = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+            signal
+          });
+          if (res.ok) {
+            const data = await res.json();
+            const answer = data.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '';
+            if (answer) {
+              // Persist the working model so the next request does not repeat a failed model lookup.
+              state.settings.model = mName;
+              saveState();
+              return answer;
             }
+            const blockReason = data.promptFeedback?.blockReason;
+            throw new Error(blockReason ? `Gemini blocked this prompt: ${blockReason}` : 'Gemini returned an empty response.');
           }
+          let detail = '';
+          try {
+            const body = await res.json();
+            detail = body?.error?.message || body?.error?.status || '';
+          } catch (_) {
+            try { detail = (await res.text()).slice(0, 240); } catch (_) {}
+          }
+          lastErr = new Error(`Gemini ${mName}: HTTP ${res.status}${detail ? ' — ' + detail : ''}`);
+          if (res.status === 401 || res.status === 403) throw lastErr;
+          if (res.status !== 404) throw lastErr;
         }
-        throw lastErr || new Error('Gemini API request failed');
+        throw lastErr || new Error('Gemini API request failed. Check the selected model and API key.');
       }
 
       if (provider === 'anthropic') {
@@ -1838,7 +1856,7 @@ ${a.extractedText}`).join('\n') || '') + '\n' + m.text
             <p class="text-xs text-red-300">Machan, oru chinna issue vanthuruchu: <strong>${escapeHtml(msg.error)}</strong></p>
             <div class="space-y-2">
               <div class="flex items-center justify-between text-[11px]">
-                <span class="text-claude-muted">Quick Gemini API Key Setup:</span>
+                <span class="text-claude-muted">Gemini API Key (only if key is missing/invalid):</span>
                 <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" class="text-claude-accent hover:underline">Get Free Key ↗</a>
               </div>
               <div class="flex gap-2">
